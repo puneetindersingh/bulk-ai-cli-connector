@@ -2,13 +2,13 @@
 Contributors: puneetindersingh
 Tags: mcp, claude, chatgpt, elementor, yoast
 Requires at least: 5.7
-Tested up to: 7.1
-Stable tag: 2.7.0
+Tested up to: 7.2
+Stable tag: 2.8.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Connect Claude, ChatGPT and MCP agents to WordPress. Bulk edit SEO meta, schema, redirects and Elementor page copy over the REST API. With undo.
+Connect Claude, ChatGPT and MCP agents to WordPress. Bulk edit SEO meta, schema, redirects and page copy in Gutenberg and Elementor. With undo.
 
 == Description ==
 
@@ -24,7 +24,7 @@ New in 2.3: an SEO item in the admin bar on every page you can edit. It opens a 
 
 * **Connect Claude or ChatGPT to WordPress**: The plugin is its own MCP server. claude.ai, the Claude desktop app and ChatGPT add it as a custom connector with one address and an Allow click on your site. Claude Code, Cursor, VS Code and other MCP clients add the same address with a key. Nothing to install on the computer. Agents that do not speak MCP call the REST routes directly. Anything else that can send an authenticated HTTP request works the same way, including n8n, Zapier and Make.
 * **Bulk edit Yoast SEO and Rank Math meta**: SEO titles, meta descriptions, focus keywords, canonical URLs, robots directives, Open Graph and Twitter fields on up to 100 posts, pages, products or term archives in one call. Works on the free editions.
-* **Edit Elementor and Beaver Builder pages with an AI agent**: read the headings, paragraphs, button labels and list items of a page as a list, change only the ones you name, and leave the layout exactly as it was. SiteOrigin Page Builder, Advanced Custom Fields text fields, Gutenberg, the classic editor, Divi and WPBakery pages are covered too.
+* **Edit Gutenberg, Elementor and Beaver Builder pages with an AI agent**: read the headings, paragraphs, button labels, list items and image alt text of a page as a list, change only the ones you name, and leave everything else exactly as it was. The classic editor, SiteOrigin, Accordions and Advanced Custom Fields work the same way; Divi and WPBakery pages are edited whole.
 * **Add JSON-LD schema**: FAQPage, HowTo, Service or any other type, per post or per category, merged into the Yoast or Rank Math schema graph.
 * **Add redirects**: 301, 302, 307 and 410 rules, saved into Rank Math's Redirections where that is in use.
 * **Bulk update image alt text**: up to 200 media library images per call, matched by image URL.
@@ -34,7 +34,7 @@ New in 2.3: an SEO item in the admin bar on every page you can edit. It opens a 
 = Works with =
 
 * **SEO plugins**: Yoast SEO and Rank Math, free and paid editions. The active one is detected automatically
-* **Page builders and editors**: Elementor (including Elementor 4 atomic widgets), Beaver Builder, SiteOrigin Page Builder, Advanced Custom Fields, Gutenberg, the classic editor, Divi, WPBakery
+* **Page builders and editors**: Gutenberg, the classic editor, Elementor (including Elementor 4 atomic widgets), Beaver Builder with PowerPack Lite, SiteOrigin Page Builder, Accordions, Advanced Custom Fields, Divi, WPBakery (not yet Bricks or Oxygen)
 * **WooCommerce**: products, product categories and product tags, plus return policy and shipping details on Product schema
 * **Agents and tools**: Claude Code, Claude Desktop, ChatGPT, MCP clients, n8n, Zapier, Make, cURL, Python and Node scripts, headless front ends
 
@@ -50,8 +50,8 @@ This plugin was called Bulk SEO Meta Editor for AI Agents up to version 1.9.1. S
 
 Version 2.0 goes past SEO fields. The same REST API can now read and change the visible text of a page, wherever the site keeps it:
 
-* **Page builders**: Elementor (including Elementor 4 atomic widgets), Beaver Builder, SiteOrigin Page Builder, and text fields in Advanced Custom Fields. These keep a page in post meta, where the core REST API cannot reach it. The plugin lists every piece of text as a node and changes only the ones you name. Layout, styling and widgets it does not know are written back exactly as they were read. In Advanced Custom Fields it can also add a row to a repeater or flexible content field (an FAQ item, a product tab), and edit the ACF fields of a category or any other taxonomy term.
-* **Gutenberg, classic editor, Divi and WPBakery**: read and replace the post content, or run a literal find and replace across it. From v2.6.2 this covers Divi Theme Builder headers, footers and body layouts too, for accounts that may change the theme, edit others' posts, post unfiltered HTML and use the Theme Builder.
+* **Page builders**: Elementor (including Elementor 4 atomic widgets), Beaver Builder, SiteOrigin Page Builder, the Accordions plugin, and text fields in Advanced Custom Fields. These keep a page in post meta, where the core REST API cannot reach it. The plugin lists every piece of text as a node and changes only the ones you name. Layout, styling and widgets it does not know are written back exactly as they were read. In Advanced Custom Fields it can also add a row to a repeater or flexible content field (an FAQ item, a product tab), and edit the ACF fields of a category or any other taxonomy term.
+* **Gutenberg, classic editor, Divi and WPBakery**: read and replace the post content, or run a literal find and replace across it. From v2.6.2 this covers Divi Theme Builder headers, footers and body layouts too, for accounts that may change the theme, edit others' posts, post unfiltered HTML and use the Theme Builder. From v2.8.0 also node by node.
 * **Term descriptions**: category and product category introductions keep their headings, lists and tables.
 * **Undo for every edit**: each write stores the previous version first. `GET /content/backups` lists what can be restored and `POST /content/revert` puts it back. The newest ten are kept per page.
 * **Dry run and conflict check**: `dry_run` shows what would change and writes nothing. `base_hash` refuses a write when the page changed since it was read.
@@ -75,7 +75,7 @@ Version 2.0 goes past SEO fields. The same REST API can now read and change the 
 * **Post titles** (v1.9.0+): send `post_title` in a `/bulk` item to rename a post; the slug is never touched
 * **Sitemap refresh** (v1.9.0+): `POST /sitemap/flush` clears the Yoast or Rank Math sitemap cache after REST edits
 * **Invalid Product schema guard** (v1.9.0+): drops `Product` nodes that carry no `offers`, `review` or `aggregateRating`, the ones Search Console reports as invalid on quote-only WooCommerce catalogues. Disable with `add_filter('bulkseme_drop_invalid_product_schema', '__return_false')`
-* **Page content** (v2.0.0+): read and edit the text of Elementor, Beaver Builder, SiteOrigin, ACF, Gutenberg, classic, Divi and WPBakery pages and of term descriptions, with a backup before every write. From v2.1.0: add rows to ACF repeaters and flexible content, and edit ACF fields on terms. From v2.2.0: Elementor dropdowns and switches, and adding a widget by copying an existing one. From v2.7.0: Beaver Builder link URLs, heading tags and copies of a module or row, and PowerPack Lite modules
+* **Page content** (v2.0.0+): read and edit the text of Elementor, Beaver Builder, SiteOrigin, ACF, Gutenberg, classic, Divi and WPBakery pages and of term descriptions, with a backup before every write. From v2.1.0: add rows to ACF repeaters and flexible content, and edit ACF fields on terms. From v2.2.0: Elementor dropdowns and switches, and adding a widget by copying an existing one. From v2.7.0: Beaver Builder link URLs, heading tags and copies of a module or row, and PowerPack Lite modules. From v2.8.0: block editor and classic pages node by node
 * **Redirects, page copies and merchant listing fields** (v2.0.0+): see "New in 2.0" above
 * **API keys** (v2.0.0+): a second way to sign in, next to application passwords
 
@@ -92,7 +92,7 @@ All endpoints live under `/wp-json/seo-meta-bridge/v1/` (or `?rest_route=/seo-me
 * `POST /sitemap/flush` (v1.9.0+): clear the Yoast or Rank Math sitemap cache so the next sitemap request rebuilds from live data
 * `GET /content?id=N` (v2.0.0+): which builder owns the page and its text as nodes; add `kind=term&taxonomy=<slug>` for a term description
 * `POST /content` (v2.0.0+): change nodes with `updates: [{el, setting, value}]`, or send `post_content` for a page that keeps its text there
-* `POST /content/replace` (v2.0.0+): literal find and replace across the page's text
+* `POST /content/replace` (v2.0.0+): literal find and replace across the page's text; `scope: "text"` (v2.8.0+) for visible text only
 * `GET /content/backups` and `POST /content/revert` (v2.0.0+): list and restore earlier versions
 * `POST /clone` (v2.0.0+): copy a page or post into a new draft
 * `GET`, `POST`, `DELETE /redirect` (v2.0.0+): list, add or remove redirect rules
@@ -132,7 +132,8 @@ The older Node.js MCP server (`bulk-seo-meta-editor-mcp` on npm) still works for
 * Application Passwords (Basic Auth), HTTPS required in production. API keys (v2.0.0+) work over the REST API only, over HTTPS only, on this plugin's routes only unless made with the wider scope, and are stored as SHA-256 hashes
 * Per-post `edit_post` capability check on every read and write, `edit_term` for terms, `manage_options` for redirects and site-wide settings
 * The SEO plugin's and the page builder's own rules for who may edit are followed as well: Yoast and Rank Math role settings, Elementor's excluded roles, Beaver Builder's Builder Access setting
-* Page copy is always cleaned with the post content allowlist (`wp_kses_post`), whoever sends it. Scripts and event handlers are never stored
+* Page copy is always cleaned with the post content allowlist (`wp_kses_post`), whoever sends it. Scripts and event handlers sent in a value are never stored
+* Block editor and classic page nodes take inline markup only, and WordPress's own save filters still run for the account
 * Meta keys are allowlisted to the active plugin's known fields
 * URL-shaped fields (canonical, og_image, twitter_image, link URLs, redirect destinations) sanitised through `esc_url_raw`
 * One admin screen, **Settings > AI CLI Connector**, and only administrators can open it
@@ -232,6 +233,10 @@ Yes. The plugin does nothing until something calls the REST endpoints, and every
 
 Yes, since 2.0.0. `GET /content?id=<page id>` returns the page's headings, paragraphs, button labels and list items as nodes, each with the element id and setting name it lives in. Send the ones you want changed to `POST /content` as `updates: [{"el": "...", "setting": "...", "value": "..."}]`. Only those values change. Add `"dry_run": true` to see the result without writing. Link URLs and heading levels are listed as nodes too. To add a section, copy one that is already on the page with `inserts[]` and give the copy its own text in the same request (Elementor since 2.2.0, Beaver Builder since 2.7.0).
 
+= Can Claude or ChatGPT edit a Gutenberg (block editor) or classic editor page? =
+
+Yes. Since 2.8.0 `GET /content?id=<page id>` lists a block page's headings and their levels, paragraphs, list items, buttons and their links, quotes, captions, table cells, details summaries, accordion titles and image alt text as nodes. `el` is the block's place on the page (`block:3`, or `block:3.1` for a block inside it). Send `updates: [{"el": "block:3", "setting": "content", "value": "New text"}]` to `POST /content` and only that text changes: every other byte of the page stays as it was and the block editor still opens the block as valid. A classic editor page works the same way as one classic block (`block:0`) with numbered settings (`text:4`, `level:4`, `alt:0`). Blocks from other plugins and HTML blocks are named under `skipped_blocks`; send the whole `post_content` to change those, or to add or remove blocks.
+
 = How do I undo an edit? =
 
 Every write through `/content` stores the previous version first and returns its id as `backup_ts`. `POST /content/revert` with the page `id` and that `ts` restores it, and the revert can itself be undone. `GET /content/backups?id=<page id>` lists the newest ten. A backup can only be restored onto the page it was taken from.
@@ -243,6 +248,8 @@ Only a user who could edit that page in wp-admin. The plugin checks `edit_post` 
 = Can I send scripts or iframes in page copy? =
 
 No. Every value is cleaned with WordPress's post content allowlist (`wp_kses_post`) before it is stored, whoever sends it, administrators included. A site owner who needs the unfiltered behaviour WordPress gives administrators in the editor can switch it on with `add_filter('bulkseme_allow_unfiltered_html', '__return_true');`. Even then the caller must hold the `unfiltered_html` capability and the request must ask for it with `unsafe_html: 1`.
+
+On block editor and classic pages (2.8.0+) a node takes inline markup only, so no block, script or frame can be added through it. An inline tag the node already holds and that comes back unchanged is kept as it is (a highlight colour the allowlist would drop, for example); the whole page then still goes through WordPress's own save filters for the account, and nothing is written if they would remove or change other markup.
 
 = How do API keys work, and are they safe? =
 
@@ -283,6 +290,20 @@ The host's web-application firewall (Apache `mod_security`, Wordfence, Solid Sec
 No. Only meta keys belonging to the active SEO plugin (Yoast or Rank Math) are accepted, plus the plugin's own `schema` and `schema_mode` fields and, since 1.9.0, `post_title`. Other keys are rejected with `unknown_or_disallowed_key`.
 
 == Changelog ==
+
+= 2.8.0 =
+* Block editor (Gutenberg) pages node by node. `GET /content` on a block page now lists, next to `post_content`, a node for each heading and its level, paragraph, list item, button and its link, quote and pullquote citation, image, gallery, video, audio, embed and table caption, table cell, details summary, accordion title, preformatted and verse text, and the alt text of image and media and text blocks. `POST /content` with `updates: [{el: "block:<path>", setting, value}]` changes only those nodes.
+* Classic editor pages node by node, and classic blocks among blocks: paragraphs (also the bare text a classic page turns into paragraphs), headings and their level, list items, table cells, captions and image alt text.
+* Nothing else changes. Each new value replaces the old one at its exact place in the stored content, so block comments and their settings, classes, other blocks and spacing stay byte for byte. Blocks are read with the same rules as WordPress's own `parse_blocks()`, and nodes are offered only when the two agree exactly. After an edit the page must read back with the same blocks, the same settings and the same text everywhere else, or nothing is written. A page WordPress repairs when it reads it (a block left open, a closer with nothing open, attributes that are not valid JSON), or whose HTML a browser could read differently from the plugin (a script, comment or attribute left open across blocks, `<plaintext>`, MathML, or inline SVG with its own styles, nested SVG or HTML inside it), is not offered as nodes and says why in `nodes_error`; `post_content` writes still work on it.
+* A node takes text and inline markup (strong, em, links, line breaks, code, spans). Block elements, HTML comments (which could open or close a block), unclosed or stray tags, a link inside a button, and on classic pages a blank line (a new paragraph) are refused. Values are cleaned with `wp_kses_post` as before. An inline tag the node already holds and that comes back unchanged is kept as it is, so a highlight colour the allowlist would drop survives an edit of the words around it.
+* Heading levels take `h1` to `h6`, and the block's own level setting changes with the tags. Button links go through the same checks as Beaver Builder links (`javascript:`, `data:` and lookalikes are refused). Alt text is plain text.
+* WordPress's save filters run over the whole page for an account without `unfiltered_html`. When they would only tidy it (a space before `/>`, entities written another way), the write goes ahead and the answer says `tidied_on_save`. When they would remove or alter anything (an iframe in an HTML block, a style the allowlist drops), nothing is written (`save_would_change_page`).
+* A page someone has open in the editor is not written (HTTP 423, and `GET /content` names them in `locked_by`), because their next save would undo the change. `force=1` writes anyway.
+* `POST /content/replace` takes `scope: "text"` on block and classic pages: words are replaced in visible text only, never in tags, links, classes or block settings, and `find` and `replace` are plain text (`&` matches `&amp;`). Without `scope` the replace runs over the whole post content as before.
+* Blocks with text that are not offered as nodes (blocks from other plugins, HTML, code and shortcode blocks) are named in `skipped_blocks`.
+* The MCP tools `read_content`, `edit_content` and `replace_text` describe the new nodes, and `replace_text` takes `scope`.
+* `/status` reports `supports_block_nodes` and `supports_replace_scope`.
+* Readme: the Accordions plugin and PowerPack Lite are named among the builders, and Bricks and Oxygen pages are said to be recognised but not editable.
 
 = 2.7.0 =
 * Beaver Builder link URLs. `GET /content` now lists the link of a button, button group item, heading, callout, call to action, icon and photo (`kind: "url"`), and `updates[]` changes it. A value goes through `esc_url_raw`: relative paths, anchors, `mailto:` and `tel:` are kept; `javascript:`, `data:` and anything that reads as one once entities are decoded is refused. The link's target (`_self` or `_blank`) and nofollow (`yes` or `no`) switches are listed too (`kind: "choice"`).
@@ -400,6 +421,9 @@ No. Only meta keys belonging to the active SEO plugin (Yoast or Rank Math) are a
 * Earlier releases: Yoast and Rank Math field mapping, bulk and CSV routes, term and archive SEO, image alt text, custom schema, post titles and sitemap flushing. Full notes are in the GitHub repository's release history.
 
 == Upgrade Notice ==
+
+= 2.8.0 =
+Block editor and classic pages can now be edited node by node: one heading, paragraph, list item, button, caption, table cell or alt text at a time, with the rest of the page left exactly as it was.
 
 = 2.7.0 =
 Beaver Builder: change link URLs, heading tags and link targets, copy a module or a row with new text, and edit PowerPack Lite modules. Also edits pages left with Elementor data after Elementor was switched off.

@@ -9,7 +9,8 @@
  *   POST /content/revert          put a backup back
  *
  * Gutenberg, classic, Divi and WPBakery keep their content in post_content,
- * which core REST can already write. Elementor, Beaver Builder, SiteOrigin and
+ * which core REST can already write; block and classic pages also list their
+ * text as nodes (includes/content-blocks.php). Elementor, Beaver Builder, SiteOrigin and
  * Advanced Custom Fields keep the copy in post meta, where core REST cannot
  * reach it, so each has its own reader and writer (includes/content-*.php).
  *
@@ -574,6 +575,21 @@ function bulkseme_content_get_view($post, array $det, WP_REST_Request $req) {
     if ($det['editable']) {
         $out['post_content'] = (string) $post->post_content;
         $out['data_hash']    = md5((string) $post->post_content);
+        if (in_array($det['builder'], ['gutenberg', 'classic'], true)) {
+            // 2.8.0: the text of a block or classic page as nodes (includes/content-blocks.php).
+            $model = bulkseme_blk_model((string) $post->post_content);
+            if (is_wp_error($model)) {
+                $out['nodes']       = [];
+                $out['nodes_error'] = ['code' => $model->get_error_code(), 'message' => $model->get_error_message()];
+            } else {
+                $out['nodes'] = bulkseme_blk_public_nodes($model);
+                if ($model['skipped']) {
+                    // Blocks with text that is not offered as nodes (third-party blocks, HTML blocks): post_content reaches them.
+                    $out['skipped_blocks'] = $model['skipped'];
+                }
+            }
+            $out['locked_by'] = bulkseme_blk_locked_by($post->ID);
+        }
         if (bulkseme_acf_active() && bulkseme_user_can_use_builder('acf', $post)) {
             // The main copy is post_content, but ACF text fields on the post
             // (intro blocks, sidebars, FAQ repeaters) are editable too: POST
@@ -631,7 +647,9 @@ function bulkseme_content_write_post_content($post, $new_content, $dry_run, $uns
     if (!$backup_ts) {
         return new WP_Error('backup_failed', 'could not store a backup of the current content; nothing was written', ['status' => 500]);
     }
-    $res = wp_update_post(['ID' => $id, 'post_content' => wp_slash($clean)], true);
+    // page_template '': WordPress would otherwise check the stored template again and report "Invalid page
+    // template" after saving when the theme no longer offers it; the template is left as it is.
+    $res = wp_update_post(['ID' => $id, 'post_content' => wp_slash($clean), 'page_template' => ''], true);
     if (is_wp_error($res)) {
         return new WP_Error('update_failed', $res->get_error_message(), ['status' => 500]);
     }
@@ -704,10 +722,11 @@ function bulkseme_rest_content_post(WP_REST_Request $req) {
         }
         $meta_owner = in_array($det['builder'], ['siteorigin', 'accordions', 'beaver', 'acf'], true);
         $acf_nodes  = $has_updates && !$has_inserts && bulkseme_acf_active();
+        $blk_nodes  = $has_updates && !$has_inserts && in_array($det['builder'], ['gutenberg', 'classic'], true) && bulkseme_blk_names_nodes($req->get_param('updates'));
         if (($has_updates || $has_inserts) && $force) {
             // As before Elementor was switched off: patch the stored Elementor data.
             $det = bulkseme_content_leftover_elementor_det();
-        } elseif (($has_updates || $has_inserts) && !$meta_owner && !$acf_nodes) {
+        } elseif (($has_updates || $has_inserts) && !$meta_owner && !$acf_nodes && !$blk_nodes) {
             // Node edits with nothing on the page to apply them to: say how to reach either copy.
             return new WP_Error('elementor_inactive', 'Elementor is not active on this site, so it shows this post\'s content: send post_content to edit it, or pass force=1 to patch the leftover _elementor_data (not shown on the site)', ['status' => 409]);
         }
@@ -799,6 +818,13 @@ function bulkseme_rest_content_post(WP_REST_Request $req) {
         return new WP_Error('unsupported_builder', 'content for builder "' . $det['builder'] . '" is stored in a format this version cannot safely edit', ['status' => 501]);
     }
     $acf_updates = $req->get_param('updates');
+    if (is_array($acf_updates) && $acf_updates && !is_string($req->get_param('post_content')) && bulkseme_blk_names_nodes($acf_updates)) {
+        // updates[] naming "block:..." nodes: the text of a block or classic page (2.8.0).
+        if (!in_array($det['builder'], ['gutenberg', 'classic'], true)) {
+            return new WP_Error('nodes_not_available', 'this page keeps its content as ' . $det['builder'] . ' markup, which is not offered as nodes; send post_content', ['status' => 400]);
+        }
+        return bulkseme_content_mark_leftover(bulkseme_blk_rest_update($post, $det, $req), $det);
+    }
     if (is_array($acf_updates) && $acf_updates && !is_string($req->get_param('post_content')) && bulkseme_acf_active()) {
         // updates[] on a post_content page targets the ACF nodes GET listed under `acf`.
         $gate = bulkseme_content_builder_gate('acf', $post);
@@ -840,6 +866,13 @@ function bulkseme_rest_content_replace(WP_REST_Request $req) {
         return new WP_Error('invalid_payload', 'find (non-empty string) is required', ['status' => 400]);
     }
     $replace = $req->get_param('replace');
+    if (is_int($replace) || is_float($replace)) {
+        $replace = (string) $replace; // a number sent as JSON ("2024") is the text it reads as
+    }
+    if ($replace !== null && !is_string($replace)) {
+        // Before 2.8.0 a list or a true/false here silently became "" and deleted every match.
+        return new WP_Error('invalid_payload', 'replace must be text', ['status' => 400]);
+    }
     $replace = is_string($replace) ? $replace : '';
     // Bound the strings so a huge replace can't multiplicatively inflate the
     // tree across every matching node (memory / CPU amplification).
@@ -925,6 +958,13 @@ function bulkseme_rest_content_replace(WP_REST_Request $req) {
     }
     if (!$det['editable']) {
         return new WP_Error('unsupported_builder', 'content for builder "' . $det['builder'] . '" is stored in a format this version cannot safely edit', ['status' => 501]);
+    }
+    if ($req->get_param('scope') === 'text') {
+        // 2.8.0: visible text only, node by node; tags, attributes and block comments are never matched.
+        if (!in_array($det['builder'], ['gutenberg', 'classic'], true)) {
+            return new WP_Error('invalid_payload', 'scope=text is available on block and classic pages; this page keeps its content as ' . $det['builder'] . ' markup', ['status' => 400]);
+        }
+        return bulkseme_content_mark_leftover(bulkseme_blk_rest_replace($post, $det, $find, $replace, $case, $dry_run, $req), $det);
     }
     $old   = (string) $post->post_content;
     $count = 0;
@@ -1027,7 +1067,7 @@ function bulkseme_rest_content_revert(WP_REST_Request $req) {
     if (!$pre_ts) {
         return new WP_Error('backup_failed', 'could not store a backup of the current content; nothing was restored', ['status' => 500]);
     }
-    $res = wp_update_post(['ID' => $id, 'post_content' => wp_slash($env['data'])], true);
+    $res = wp_update_post(['ID' => $id, 'post_content' => wp_slash($env['data']), 'page_template' => ''], true);
     if (is_wp_error($res)) {
         return new WP_Error('update_failed', $res->get_error_message(), ['status' => 500]);
     }
@@ -1465,14 +1505,16 @@ add_action('rest_api_init', function () {
     ]);
 
     // -------- /content/replace ------------------------------------------------
-    // POST { id, find, replace, dry_run, case_sensitive } - literal find/replace
-    // across the post's editable text nodes (or post_content).
+    // POST { id, find, replace, dry_run, case_sensitive, scope } - literal find/replace
+    // across the post's editable text nodes (or post_content). scope=text (2.8.0)
+    // keeps a block or classic page's replace to visible text.
     register_rest_route('seo-meta-bridge/v1', '/content/replace', [
         'methods'             => 'POST',
         'permission_callback' => $perm,
         'args'                => [
             'dry_run' => ['type' => 'boolean', 'required' => false],
             'force'   => ['type' => 'boolean', 'required' => false],
+            'scope'   => ['type' => 'string', 'enum' => ['all', 'text'], 'required' => false],
         ],
         'callback'            => 'bulkseme_rest_content_replace',
     ]);

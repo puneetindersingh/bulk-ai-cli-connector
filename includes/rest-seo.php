@@ -199,6 +199,8 @@ add_action('rest_api_init', function () {
                 'supports_elementor_leftover' => true,
                 'supports_beaver_links'   => true,
                 'supports_beaver_inserts' => true,
+                'supports_block_nodes'    => true,
+                'supports_replace_scope'  => true,
                 'supports_redirects' => true,
                 'supports_update'   => true,
                 'supports_mcp'      => true,
@@ -463,7 +465,9 @@ add_action('rest_api_init', function () {
                     $results[] = ['image_url' => '', 'status' => 'error', 'errors' => ['missing_image_url']];
                     continue;
                 }
-                $clean = sanitize_text_field($new_alt);
+                // Cut first: sanitize_text_field() removes script and style blocks with a pattern whose cost
+                // grows with the square of some inputs. 8 KB holds any 250-character alt text with markup.
+                $clean = sanitize_text_field(substr($new_alt, 0, 8192));
                 if (mb_strlen($clean) > 250) {
                     $clean = mb_substr($clean, 0, 250);
                 }
