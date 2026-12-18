@@ -3,7 +3,7 @@ Contributors: puneetindersingh
 Tags: mcp, claude, chatgpt, elementor, yoast
 Requires at least: 5.7
 Tested up to: 7.2
-Stable tag: 2.8.0
+Stable tag: 2.8.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -291,6 +291,10 @@ No. Only meta keys belonging to the active SEO plugin (Yoast or Rank Math) are a
 
 == Changelog ==
 
+= 2.8.1 =
+* Security: SEO text fields saved through WordPress's own REST route (`wp/v2`) or XML-RPC are cleaned of markup again, for Yoast SEO and Rank Math. Registering the fields for each post type had switched off Yoast's own cleaning, so an account that may only write drafts could store markup in a field Yoast prints in the admin bar. `/bulk` and `/import` always cleaned these values. Please update.
+* Yoast SEO fields follow Yoast's own cleaning rules again, the same ones its editor uses. Rank Math text without markup is stored as before.
+
 = 2.8.0 =
 * Block editor (Gutenberg) pages node by node. `GET /content` on a block page now lists, next to `post_content`, a node for each heading and its level, paragraph, list item, button and its link, quote and pullquote citation, image, gallery, video, audio, embed and table caption, table cell, details summary, accordion title, preformatted and verse text, and the alt text of image and media and text blocks. `POST /content` with `updates: [{el: "block:<path>", setting, value}]` changes only those nodes.
 * Classic editor pages node by node, and classic blocks among blocks: paragraphs (also the bare text a classic page turns into paragraphs), headings and their level, list items, table cells, captions and image alt text.
@@ -421,6 +425,9 @@ No. Only meta keys belonging to the active SEO plugin (Yoast or Rank Math) are a
 * Earlier releases: Yoast and Rank Math field mapping, bulk and CSV routes, term and archive SEO, image alt text, custom schema, post titles and sitemap flushing. Full notes are in the GitHub repository's release history.
 
 == Upgrade Notice ==
+
+= 2.8.1 =
+Security fix: SEO text fields saved through WordPress's own REST route are cleaned of markup again. Please update, above all on sites with contributor or author accounts.
 
 = 2.8.0 =
 Block editor and classic pages can now be edited node by node: one heading, paragraph, list item, button, caption, table cell or alt text at a time, with the rest of the page left exactly as it was.

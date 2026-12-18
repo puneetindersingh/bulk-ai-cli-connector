@@ -95,10 +95,10 @@ add_action('init', function () {
             ];
         }
 
-        // Every key gets a cleaner that takes out bytes that are not valid UTF-8.
-        // The database refuses a value that holds them, and through wp/v2 that
-        // refusal is a 500. URL keys are cleaned as URLs on top of that.
-        $args['sanitize_callback'] = in_array($key, $url_keys, true) ? 'bulkseme_sanitize_url' : 'bulkseme_sanitize_meta_utf8';
+        // Core runs this cleaner INSTEAD of the one the SEO plugin registered for the
+        // key, because ours is for one post type and theirs is for all of them. So it
+        // has to do their cleaning too: see bulkseme_sanitize_meta_value().
+        $args['sanitize_callback'] = in_array($key, $url_keys, true) ? 'bulkseme_sanitize_url' : 'bulkseme_sanitize_meta_value';
 
         return $args;
     };
@@ -148,6 +148,7 @@ add_action('init', function () {
                     'single'        => true,
                     'type'          => 'integer',
                     'auth_callback' => $auth_callback,
+                    'sanitize_callback' => 'bulkseme_sanitize_meta_value',
                 ]);
             }
         }
@@ -382,9 +383,44 @@ function bulkseme_param_list($value) {
 }
 
 /**
- * Registered SEO meta, on any write path: take out bytes that are not valid
- * UTF-8, in a string or in a list of strings. Nothing else about the value is
- * changed here; the SEO plugin's own cleaning still applies.
+ * Registered SEO meta, on any write path (wp/v2, XML-RPC, the editor, our own
+ * routes). Three steps:
+ *
+ * 1. Bytes that are not valid UTF-8 come out. The database refuses a value that
+ *    holds them, and through wp/v2 that refusal is a 500.
+ * 2. The SEO plugin's own cleaner for the key runs, when it has one. Core skips it
+ *    once a key is registered for a post type, which is what this plugin does, so
+ *    it is called here. Yoast SEO has one for its own fields; Rank Math has none.
+ * 3. Markup comes out of any text that still holds some. These fields are plain
+ *    text, and the SEO plugins print some of them without escaping.
+ */
+function bulkseme_sanitize_meta_value($value, $meta_key = '') {
+    $value = bulkseme_sanitize_meta_utf8($value);
+    if (is_string($meta_key) && $meta_key !== '') {
+        // No post type passed: that is the SEO plugin's filter, never this one again.
+        $value = sanitize_meta($meta_key, $value, 'post');
+    }
+    return bulkseme_strip_meta_markup($value);
+}
+
+/**
+ * Take markup out of a string, or out of every string in a list. Text without a
+ * "<" is returned byte for byte, so what Rank Math's own editor saves does not
+ * change.
+ */
+function bulkseme_strip_meta_markup($value) {
+    if (is_array($value)) {
+        return array_map('bulkseme_strip_meta_markup', $value);
+    }
+    if (is_string($value) && strpos($value, '<') !== false) {
+        return bulkseme_sanitize_seo_text($value);
+    }
+    return $value;
+}
+
+/**
+ * Take out bytes that are not valid UTF-8, in a string or in a list of strings.
+ * Nothing else about the value is changed here.
  */
 function bulkseme_sanitize_meta_utf8($value) {
     if (is_string($value)) {
