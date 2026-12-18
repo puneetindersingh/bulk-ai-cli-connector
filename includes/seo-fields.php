@@ -53,8 +53,14 @@ add_action('init', function () {
     // changed or not, and core refuses the whole save when an auth_callback denies a
     // key that has no stored row yet. bulkseme_rest_pre_insert_guard() applies the
     // role rule instead, and only to values that actually change.
+    // That guard runs in the REST API only. Anywhere else (XML-RPC custom fields, the
+    // classic editor's Custom Fields box) the role rule is applied right here: without
+    // it, registering these keys would open them to roles the SEO plugin keeps out.
     $auth_callback = function ($allowed, $meta_key, $object_id, $user_id) {
-        return user_can($user_id, 'edit_post', $object_id);
+        if (!user_can($user_id, 'edit_post', $object_id)) {
+            return false;
+        }
+        return bulkseme_in_rest_request() || bulkseme_user_can_seo_group(bulkseme_field_group($meta_key), $user_id);
     };
 
     $url_keys = [
@@ -395,12 +401,34 @@ function bulkseme_param_list($value) {
  *    text, and the SEO plugins print some of them without escaping.
  */
 function bulkseme_sanitize_meta_value($value, $meta_key = '') {
+    // The REST API checks the type of a value before it gets here, XML-RPC does not.
+    // A list where the SEO plugin expects text can end the page with a fatal error.
+    if (is_array($value) || is_object($value)) {
+        $is_list = in_array($meta_key, ['rank_math_robots', 'rank_math_advanced_robots'], true);
+        $value   = $is_list ? array_filter((array) $value, 'is_scalar') : '';
+    }
     $value = bulkseme_sanitize_meta_utf8($value);
     if (is_string($meta_key) && $meta_key !== '') {
         // No post type passed: that is the SEO plugin's filter, never this one again.
         $value = sanitize_meta($meta_key, $value, 'post');
     }
-    return bulkseme_strip_meta_markup($value);
+    $value = bulkseme_strip_meta_markup($value);
+    // The primary term of a taxonomy is a term id, or empty when none is chosen.
+    if (is_string($value) && $value !== '' && is_string($meta_key) && strpos($meta_key, '_primary_') !== false) {
+        $value = (string) absint($value);
+    }
+    return $value;
+}
+
+/**
+ * Whether the REST API is handling a request right now, its own or one made from
+ * inside a normal page load. WordPress before 6.5 can only tell the first kind.
+ */
+function bulkseme_in_rest_request() {
+    if (function_exists('wp_is_rest_endpoint')) {
+        return wp_is_rest_endpoint();
+    }
+    return defined('REST_REQUEST') && REST_REQUEST;
 }
 
 /**

@@ -294,6 +294,7 @@ No. Only meta keys belonging to the active SEO plugin (Yoast or Rank Math) are a
 = 2.8.1 =
 * Security: SEO text fields saved through WordPress's own REST route (`wp/v2`) or XML-RPC are cleaned of markup again, for Yoast SEO and Rank Math. Registering the fields for each post type had switched off Yoast's own cleaning, so an account that may only write drafts could store markup in a field Yoast prints in the admin bar. `/bulk` and `/import` always cleaned these values. Please update.
 * Yoast SEO fields follow Yoast's own cleaning rules again, the same ones its editor uses. Rank Math text without markup is stored as before.
+* Rank Math's role rules (Role Manager) now also hold for these fields outside the REST API, for example over XML-RPC. A list sent where a field takes text is refused there too.
 
 = 2.8.0 =
 * Block editor (Gutenberg) pages node by node. `GET /content` on a block page now lists, next to `post_content`, a node for each heading and its level, paragraph, list item, button and its link, quote and pullquote citation, image, gallery, video, audio, embed and table caption, table cell, details summary, accordion title, preformatted and verse text, and the alt text of image and media and text blocks. `POST /content` with `updates: [{el: "block:<path>", setting, value}]` changes only those nodes.
