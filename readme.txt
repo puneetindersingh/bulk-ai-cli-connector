@@ -3,7 +3,7 @@ Contributors: puneetindersingh
 Tags: mcp, claude, chatgpt, elementor, yoast
 Requires at least: 5.7
 Tested up to: 7.2
-Stable tag: 2.8.1
+Stable tag: 2.8.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -291,6 +291,13 @@ No. Only meta keys belonging to the active SEO plugin (Yoast or Rank Math) are a
 
 == Changelog ==
 
+= 2.8.2 =
+* Security: a password change now also ends an app approval that was given just before it and not used yet. Connections already ended; an unused approval code stayed valid for up to two minutes.
+* Security: the role rule for canonical and robots fields also holds while a file is uploaded through `wp/v2/media`. WordPress ignored the refusal there, so an author could set those fields on their own new upload.
+* Security: very long SEO text holding markup or percent signs is cut to 4 KB before it is cleaned, and a URL over 4 KB is refused (`value_too_long`). Cleaning half a megabyte could keep the server busy for ten seconds.
+* Fixed: changing or deleting a Rank Math redirect by one address no longer switches off the other addresses of the same rule. The request is refused with `rule_has_other_sources` and lists them; delete the whole rule by its `id`. A rule for the same address in other letter case is no longer overwritten, and a rule set to ignore letter case keeps doing so.
+* Fixed: a list sent as `post_title` is refused. It used to rename the post to "Array".
+
 = 2.8.1 =
 * Security: SEO text fields saved through WordPress's own REST route (`wp/v2`) or XML-RPC are cleaned of markup again, for Yoast SEO and Rank Math. Registering the fields for each post type had switched off Yoast's own cleaning, so an account that may only write drafts could store markup in a field Yoast prints in the admin bar. `/bulk` and `/import` always cleaned these values. Please update.
 * Yoast SEO fields follow Yoast's own cleaning rules again, the same ones its editor uses. Rank Math text without markup is stored as before.
@@ -426,6 +433,9 @@ No. Only meta keys belonging to the active SEO plugin (Yoast or Rank Math) are a
 * Earlier releases: Yoast and Rank Math field mapping, bulk and CSV routes, term and archive SEO, image alt text, custom schema, post titles and sitemap flushing. Full notes are in the GitHub repository's release history.
 
 == Upgrade Notice ==
+
+= 2.8.2 =
+Security hardening for app approvals, media uploads and very long SEO text, and Rank Math redirects with several addresses are no longer cut down to one.
 
 = 2.8.1 =
 Security fix: SEO text fields saved through WordPress's own REST route are cleaned of markup again. Please update, above all on sites with contributor or author accounts.

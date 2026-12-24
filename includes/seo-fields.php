@@ -56,6 +56,8 @@ add_action('init', function () {
     // That guard runs in the REST API only. Anywhere else (XML-RPC custom fields, the
     // classic editor's Custom Fields box) the role rule is applied right here: without
     // it, registering these keys would open them to roles the SEO plugin keeps out.
+    // (Yoast SEO grants its own keys there to anyone who may edit the post, with or
+    // without this plugin, so for Yoast the answer below changes nothing.)
     $auth_callback = function ($allowed, $meta_key, $object_id, $user_id) {
         if (!user_can($user_id, 'edit_post', $object_id)) {
             return false;
@@ -408,6 +410,9 @@ function bulkseme_sanitize_meta_value($value, $meta_key = '') {
         $value   = $is_list ? array_filter((array) $value, 'is_scalar') : '';
     }
     $value = bulkseme_sanitize_meta_utf8($value);
+    if (is_string($value)) {
+        $value = bulkseme_cut_markup($value);
+    }
     if (is_string($meta_key) && $meta_key !== '') {
         // No post type passed: that is the SEO plugin's filter, never this one again.
         $value = sanitize_meta($meta_key, $value, 'post');
@@ -429,6 +434,27 @@ function bulkseme_in_rest_request() {
         return wp_is_rest_endpoint();
     }
     return defined('REST_REQUEST') && REST_REQUEST;
+}
+
+/**
+ * Cut a very long text that holds a "<" or a "%" to 4 KB before it is cleaned.
+ *
+ * The cleaners remove script blocks and percent codes in ways whose cost grows with
+ * the square of some inputs: half a megabyte took ten seconds. No title, description
+ * or keyword comes near 4 KB, and a text with neither character never reaches those
+ * steps, so it is returned whole.
+ */
+function bulkseme_cut_markup($value) {
+    $value = (string) $value;
+    if (strlen($value) <= 4096 || strpbrk($value, '<%') === false) {
+        return $value;
+    }
+    return function_exists('mb_strcut') ? mb_strcut($value, 0, 4096, 'UTF-8') : substr($value, 0, 4096);
+}
+
+/** Whether a URL is longer than any real one: esc_url() slows down with the square of its length. */
+function bulkseme_url_too_long($value) {
+    return is_scalar($value) && strlen((string) $value) > 4096;
 }
 
 /**
@@ -467,7 +493,7 @@ function bulkseme_sanitize_meta_utf8($value) {
  * REST routes that refusal is answered with a 500.
  */
 function bulkseme_sanitize_url($value) {
-    if (!is_scalar($value)) {
+    if (!is_scalar($value) || bulkseme_url_too_long($value)) {
         return '';
     }
     $clean = wp_check_invalid_utf8((string) $value, true);
@@ -576,12 +602,19 @@ function bulkseme_rest_pre_insert_guard($prepared_post, $request) {
     }
     $post_id = isset($prepared_post->ID) ? (int) $prepared_post->ID : 0;
     $current = null;
+    // Core's media upload does not look at an error returned from here: the file would be
+    // stored, and these fields with it. There the refused fields are taken out of the request.
+    $upload  = !$post_id && current_filter() === 'rest_pre_insert_attachment';
+    $dropped = false;
     foreach ($meta as $key => $value) {
         $key = (string) $key;
         if (strpos($key, '_yoast_wpseo_') !== 0 && strpos($key, 'rank_math_') !== 0) {
             continue;
         }
-        if (bulkseme_user_can_seo_group(bulkseme_field_group($key))) {
+        // A stored value over the length limits, sent back unchanged by the editor, stays as it is.
+        $long = is_string($value) && strlen($value) > 4096;
+        $may  = bulkseme_user_can_seo_group(bulkseme_field_group($key));
+        if ($may && !$long) {
             continue;
         }
         // Not a change: the value the REST API returns for this key right now.
@@ -591,10 +624,22 @@ function bulkseme_rest_pre_insert_guard($prepared_post, $request) {
         }
         if ($post_id && is_array($current) && array_key_exists($key, $current)
             && bulkseme_same_value($current[$key], $value)) {
+            if ($long) {
+                unset($meta[$key]);
+                $dropped = true;
+            }
+            continue;
+        }
+        if ($may) {
             continue;
         }
         // Not a change either: an empty value on a post that does not exist yet.
         if (!$post_id && ($value === null || $value === '' || $value === [] || $value === 0 || $value === false)) {
+            continue;
+        }
+        if ($upload) {
+            unset($meta[$key]);
+            $dropped = true;
             continue;
         }
         return new WP_Error(
@@ -603,6 +648,9 @@ function bulkseme_rest_pre_insert_guard($prepared_post, $request) {
             sprintf(__('Your role may not change the SEO field %s on this site.', 'bulk-seo-meta-editor-for-ai-agents'), $key),
             ['status' => 403]
         );
+    }
+    if ($dropped) {
+        $request['meta'] = $meta;
     }
     return $prepared_post;
 }
@@ -634,9 +682,9 @@ function bulkseme_clean_list($value) {
             continue;
         }
         if (is_int($k)) {
-            $clean[] = sanitize_text_field($v);
+            $clean[] = sanitize_text_field(bulkseme_cut_markup($v));
         } else {
-            $clean[sanitize_key((string) $k)] = sanitize_text_field($v);
+            $clean[sanitize_key((string) $k)] = sanitize_text_field(bulkseme_cut_markup($v));
         }
     }
     return $clean;
@@ -854,6 +902,10 @@ function bulkseme_apply_term_update($term_id, $taxonomy, $meta) {
             $value = bulkseme_scalar_text($value);
             if ($value === null) {
                 $errors[] = "invalid_value_type:$key";
+                continue;
+            }
+            if (in_array($key, $url_keys, true) && bulkseme_url_too_long($value)) {
+                $errors[] = "value_too_long:$key";
                 continue;
             }
             $value = in_array($key, $url_keys, true) ? bulkseme_sanitize_url($value) : bulkseme_sanitize_seo_text($value);
@@ -1192,7 +1244,7 @@ function bulkseme_post_type_reachable($post_type) {
  */
 function bulkseme_sanitize_plain_text($value) {
     $hold  = "\u{E000}"; // a private-use character standing in for % while core cleans the rest
-    $value = str_replace($hold, '', (string) $value);
+    $value = str_replace($hold, '', bulkseme_cut_markup($value));
     return str_replace($hold, '%', sanitize_text_field(str_replace('%', $hold, $value)));
 }
 
@@ -1205,7 +1257,7 @@ function bulkseme_sanitize_plain_text($value) {
  * either, the plain one above.
  */
 function bulkseme_sanitize_seo_text($value) {
-    $value  = (string) $value;
+    $value  = bulkseme_cut_markup($value);
     $plugin = bulkseme_active_keys()['plugin'];
     if ($plugin === 'yoast' && is_callable(['WPSEO_Utils', 'sanitize_text_field'])) {
         return (string) WPSEO_Utils::sanitize_text_field($value);
@@ -1265,7 +1317,12 @@ function bulkseme_apply_update($post_id, $meta) {
         // existing post_name. /import never sends this key (post_title is a
         // read-only column there), so a CSV round trip cannot rename posts.
         if ($key === 'post_title') {
-            $title = bulkseme_sanitize_plain_text($value);
+            $title = bulkseme_scalar_text($value);
+            if ($title === null) {
+                $errors[] = 'invalid_value_type:post_title';
+                continue;
+            }
+            $title = bulkseme_sanitize_plain_text($title);
             if ($title === '') {
                 $errors[] = 'empty_post_title';
                 continue;
@@ -1305,6 +1362,10 @@ function bulkseme_apply_update($post_id, $meta) {
             $value = bulkseme_scalar_text($value);
             if ($value === null) {
                 $errors[] = "invalid_value_type:$key";
+                continue;
+            }
+            if ($is_url && bulkseme_url_too_long($value)) {
+                $errors[] = "value_too_long:$key";
                 continue;
             }
             $value = $is_url ? bulkseme_sanitize_url($value) : bulkseme_sanitize_seo_text($value);

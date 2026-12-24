@@ -849,7 +849,7 @@ function bulkseme_oauth_token_from_code(WP_REST_Request $req, $client_id, array 
         }
         return bulkseme_oauth_error('invalid_grant', 'The code is not valid, has expired or was already used.');
     }
-    foreach (['client_id', 'redirect_uri', 'challenge', 'user_login', 'user_registered'] as $field) {
+    foreach (['client_id', 'redirect_uri', 'challenge', 'user_login', 'user_registered', 'pw'] as $field) {
         if (!isset($ctx[$field]) || !is_string($ctx[$field])) {
             return bulkseme_oauth_error('invalid_grant', 'The code is not valid.');
         }
@@ -864,7 +864,8 @@ function bulkseme_oauth_token_from_code(WP_REST_Request $req, $client_id, array 
         return bulkseme_oauth_error('invalid_grant', 'PKCE check failed.');
     }
     $user = get_userdata((int) (isset($ctx['user_id']) ? $ctx['user_id'] : 0));
-    if (!$user || $user->user_login !== $ctx['user_login'] || $user->user_registered !== $ctx['user_registered'] || !bulkseme_oauth_can_approve($user)) {
+    if (!$user || $user->user_login !== $ctx['user_login'] || $user->user_registered !== $ctx['user_registered']
+        || !hash_equals(bulkseme_oauth_pw_mark($user), $ctx['pw']) || !bulkseme_oauth_can_approve($user)) {
         return bulkseme_oauth_error('invalid_grant', 'The account that approved this can no longer do so.');
     }
 
@@ -1201,6 +1202,8 @@ function bulkseme_oauth_authorize_page($method) {
             'user_id'         => (int) $user->ID,
             'user_login'      => $user->user_login,
             'user_registered' => $user->user_registered,
+            // A password change ends the codes given out before it, as it ends the connections.
+            'pw'              => bulkseme_oauth_pw_mark($user),
             'exp'             => time() + BULKSEME_OAUTH_CODE_TTL,
         ], BULKSEME_OAUTH_CODE_TTL);
         bulkseme_oauth_back($redirect, ['code' => $code] + $back);

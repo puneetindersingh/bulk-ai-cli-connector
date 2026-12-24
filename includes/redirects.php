@@ -304,7 +304,7 @@ function bulkseme_redirects_run() {
 // ---- Rank Math engine -------------------------------------------------------
 
 /**
- * Sources of one Rank Math rule as [['pattern' => ..., 'comparison' => ...]], read
+ * Sources of one Rank Math rule as [['pattern' => ..., 'comparison' => ..., 'ignore' => 'case' or '']], read
  * through Rank Math's own lookup so its storage format stays its business.
  */
 function bulkseme_redirect_rankmath_sources($id) {
@@ -315,7 +315,11 @@ function bulkseme_redirect_rankmath_sources($id) {
     }
     foreach ($rule['sources'] as $s) {
         if (is_array($s) && isset($s['pattern']) && is_string($s['pattern'])) {
-            $out[] = ['pattern' => $s['pattern'], 'comparison' => isset($s['comparison']) && is_string($s['comparison']) ? $s['comparison'] : 'exact'];
+            $out[] = [
+                'pattern'    => $s['pattern'],
+                'comparison' => isset($s['comparison']) && is_string($s['comparison']) ? $s['comparison'] : 'exact',
+                'ignore'     => !empty($s['ignore']) ? 'case' : '',
+            ];
         }
     }
     return $out;
@@ -323,23 +327,52 @@ function bulkseme_redirect_rankmath_sources($id) {
 
 /** Active Rank Math rule whose exact source equals $path: ['id' => n, 'url_to' => ..., 'header_code' => ...] or null. */
 function bulkseme_redirect_rankmath_find($path) {
-    $found = \RankMath\Redirections\DB::get_redirections(['search' => $path, 'status' => 'active', 'limit' => 50, 'orderby' => 'id', 'order' => 'DESC']);
-    $rows  = is_array($found) && isset($found['redirections']) && is_array($found['redirections']) ? $found['redirections'] : [];
-    foreach ($rows as $row) {
-        if (!is_array($row) || empty($row['id'])) {
-            continue;
-        }
-        foreach (bulkseme_redirect_rankmath_sources($row['id']) as $s) {
-            if ($s['comparison'] === 'exact' && trim($s['pattern'], '/') === $path) {
-                return [
-                    'id'          => (int) $row['id'],
-                    'url_to'      => isset($row['url_to']) ? (string) $row['url_to'] : '',
-                    'header_code' => isset($row['header_code']) ? (int) $row['header_code'] : 301,
-                ];
+    // A short address can be part of many others, so every page of matches is read.
+    for ($page = 1; $page <= 100; $page++) {
+        $found = \RankMath\Redirections\DB::get_redirections(['search' => $path, 'status' => 'active', 'limit' => 100, 'paged' => $page, 'orderby' => 'id', 'order' => 'DESC']);
+        $rows  = is_array($found) && isset($found['redirections']) && is_array($found['redirections']) ? $found['redirections'] : [];
+        foreach ($rows as $row) {
+            if (!is_array($row) || empty($row['id'])) {
+                continue;
             }
+            foreach (bulkseme_redirect_rankmath_sources($row['id']) as $s) {
+                if ($s['comparison'] === 'exact' && trim($s['pattern'], '/') === $path) {
+                    return [
+                        'id'          => (int) $row['id'],
+                        'url_to'      => isset($row['url_to']) ? (string) $row['url_to'] : '',
+                        'header_code' => isset($row['header_code']) ? (int) $row['header_code'] : 301,
+                    ];
+                }
+            }
+        }
+        if (count($rows) < 100) {
+            break;
         }
     }
     return null;
+}
+
+/**
+ * Refusal for a Rank Math rule that also covers other addresses, or null.
+ *
+ * One Rank Math rule can hold several sources. Saving it with the one source this
+ * request names, or trashing it, would switch the others off without a word.
+ */
+function bulkseme_redirect_rankmath_shared($id, $path) {
+    $others = [];
+    foreach (bulkseme_redirect_rankmath_sources($id) as $s) {
+        if ($s['comparison'] !== 'exact' || trim($s['pattern'], '/') !== $path) {
+            $others[] = $s;
+        }
+    }
+    if (!$others) {
+        return null;
+    }
+    return new WP_Error(
+        'rule_has_other_sources',
+        'this Rank Math rule also redirects other addresses, listed in other_sources; edit it in Rank Math, or delete the whole rule by its id',
+        ['status' => 409, 'id' => (int) $id, 'other_sources' => $others]
+    );
 }
 
 /** Active Rank Math rules, newest first. */
@@ -428,12 +461,18 @@ function bulkseme_rest_redirect_save(WP_REST_Request $req) {
 
     if ($engine === 'rankmath') {
         $existing      = bulkseme_redirect_rankmath_find($from);
+        $shared        = $existing ? bulkseme_redirect_rankmath_shared($existing['id'], $from) : null;
+        if ($shared) {
+            return $shared;
+        }
         $out['action'] = $existing ? 'updated' : 'created';
         $out['id']     = $existing ? $existing['id'] : null;
-        if ($dry) {
-            return $out;
+        // A rule that ignores letter case keeps doing so.
+        $ignore = '';
+        foreach ($existing ? bulkseme_redirect_rankmath_sources($existing['id']) : [] as $s) {
+            $ignore = $s['ignore'] !== '' ? $s['ignore'] : $ignore;
         }
-        $data = ['sources' => [['pattern' => $from, 'comparison' => 'exact']], 'url_to' => $to, 'header_code' => (string) $code, 'status' => 'active'];
+        $data = ['sources' => [['pattern' => $from, 'comparison' => 'exact', 'ignore' => $ignore]], 'url_to' => $to, 'header_code' => (string) $code, 'status' => 'active'];
         if ($existing) {
             $data['id'] = $existing['id'];
         }
@@ -444,7 +483,19 @@ function bulkseme_rest_redirect_save(WP_REST_Request $req) {
         if ($rule->is_infinite_loop()) {
             return new WP_Error('redirect_loop', 'Rank Math reports an infinite loop', ['status' => 400]);
         }
-        $id = $rule->save();
+        if ($dry) {
+            return $out;
+        }
+        // Saving a new rule, Rank Math overwrites one it takes for the same source: letter case
+        // is ignored there and "_" stands for any character. That is another address, so in
+        // that case the new rule is added next to it.
+        $sources = $rule->__get('sources');
+        $clash   = $existing ? [] : \RankMath\Redirections\DB::match_redirections_source(maybe_serialize($sources));
+        if (is_array($clash) && isset($clash[0]['id'])) {
+            $id = \RankMath\Redirections\DB::add(['sources' => $sources, 'url_to' => $rule->__get('url_to'), 'header_code' => (string) $code, 'status' => 'active']);
+        } else {
+            $id = $rule->save();
+        }
         if (!$id) {
             return new WP_Error('rankmath_save_failed', 'Rank Math did not save the rule', ['status' => 500]);
         }
@@ -520,6 +571,10 @@ function bulkseme_rest_redirect_delete(WP_REST_Request $req) {
     if (!$id && $from !== null) {
         $existing = bulkseme_redirect_rankmath_find($from);
         $id       = $existing ? $existing['id'] : 0;
+        $shared   = $id ? bulkseme_redirect_rankmath_shared($id, $from) : null;
+        if ($shared) {
+            return $shared;
+        }
     }
     if (!$id) {
         return new WP_Error('not_found', 'no active rule for that source', ['status' => 404]);
